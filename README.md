@@ -10,8 +10,8 @@ A cell holds a number, string or boolean.
 Times are strings in fixed-width UTC, such as `2026-11-26T10:00:00Z`;
 these sort like the instants they name,
 so row key and value ranges select time ranges.
-Data is kept on disk by the Mustang engine, built on Badger,
-or in memory.
+Data is kept by the Mustang engine, built on Badger,
+on disk or in memory.
 
 ## Build
 

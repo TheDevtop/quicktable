@@ -181,6 +181,9 @@ and return them or only their keys, or fold them into one value.
 | `agg` | string | no | `count`, `sum`, `avg`, `min` or `max` |
 | `column` | string | with `sum`, `avg`, `min`, `max` | Column to fold |
 
+`prefix`, `from` and `to` need not be valid names,
+but must not contain the NUL character; one that does is an error.
+
 A predicate is `{"column": ..., "cmp": ..., "value": ...}`:
 
 | `cmp` | Holds when the cell |

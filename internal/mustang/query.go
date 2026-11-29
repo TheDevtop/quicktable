@@ -123,18 +123,27 @@ func (q *Query) fail(err error) *Query {
 
 // Prefix limits the scan to rowKeys starting with p.
 func (q *Query) Prefix(p string) *Query {
+	if err := checkBound(p); err != nil {
+		return q.fail(err)
+	}
 	q.prefix = p
 	return q
 }
 
 // From limits the scan to rowKeys >= k.
 func (q *Query) From(k string) *Query {
+	if err := checkBound(k); err != nil {
+		return q.fail(err)
+	}
 	q.from = k
 	return q
 }
 
 // To limits the scan to rowKeys < k.
 func (q *Query) To(k string) *Query {
+	if err := checkBound(k); err != nil {
+		return q.fail(err)
+	}
 	q.to = k
 	return q
 }

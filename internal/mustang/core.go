@@ -54,6 +54,16 @@ func checkName(s string) error {
 	return nil
 }
 
+// checkBound rejects a key bound holding the key separator. Bounds
+// need not be names, but a separator would let one fall inside the
+// cells of a row, so a scan could start or end within that row.
+func checkBound(s string) error {
+	if strings.IndexByte(s, sep) >= 0 {
+		return fmt.Errorf("%w: %q", ErrName, s)
+	}
+	return nil
+}
+
 func checkNames(names ...string) error {
 	for _, n := range names {
 		if err := checkName(n); err != nil {

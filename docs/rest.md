@@ -224,6 +224,9 @@ Read only.
 | `agg` | string | no | `count`, `sum`, `avg`, `min` or `max`; omit to return rows |
 | `column` | string | for `sum`, `avg`, `min`, `max` | Column to fold |
 
+`prefix`, `from` and `to` need not be valid names,
+but must not contain the NUL character (`400`).
+
 ### Predicates
 
 Each element of `where` tests one column of a row:
