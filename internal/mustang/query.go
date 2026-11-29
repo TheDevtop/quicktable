@@ -203,6 +203,20 @@ func (q *Query) Count() (int, error) {
 	return n, err
 }
 
+// Keys returns the rowKeys of matching rows, ignoring Select. Without
+// conditions it reads keys only.
+func (q *Query) Keys() ([]string, error) {
+	var out []string
+	err := q.scan(map[string]bool{}, func(k []byte, _ []cell) error {
+		out = append(out, string(k))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // Sum adds col over matching rows; rows without col are skipped,
 // and a non-number value is an error.
 func (q *Query) Sum(col string) (float64, error) {

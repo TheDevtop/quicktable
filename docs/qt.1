@@ -163,6 +163,15 @@ On a terminal this asks for confirmation first.
 Print every matching row in key order,
 then the number of rows.
 .TP
+.BI keys " table \fR[\fPclause ...\fR]\fP"
+Print the key of every matching row in key order,
+one per line.
+Only the columns tested by
+.B where
+are read.
+.B select
+is an error.
+.TP
 .BI count " table \fR[\fPclause ...\fR]\fP"
 Print the number of matching rows.
 .TP

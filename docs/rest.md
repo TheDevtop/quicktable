@@ -207,7 +207,7 @@ POST /api/values
 
 Scan a table's rows in row key order,
 filtered by row key range and predicates on cells,
-and return them, or fold them into one value.
+and return them or only their keys, or fold them into one value.
 Read only.
 
 | Field | Type | Required | Meaning |
@@ -220,6 +220,7 @@ Read only.
 | `select` | array of strings | no | Columns to return; all if omitted |
 | `limit` | integer | no | Stop after this many matching rows; `0` or omitted is no limit |
 | `reverse` | boolean | no | Scan in descending row key order, so `limit` keeps the last rows |
+| `keys` | boolean | no | Return only the keys of matching rows; not with `select` or `agg` |
 | `agg` | string | no | `count`, `sum`, `avg`, `min` or `max`; omit to return rows |
 | `column` | string | for `sum`, `avg`, `min`, `max` | Column to fold |
 
@@ -258,6 +259,20 @@ With `select`, each row holds only the selected columns,
 and a row with none of them is left out.
 Predicates may test columns that are not selected.
 No matching rows gives `{"rows": []}`.
+
+### Keys
+
+With `keys`, the response lists the keys of matching rows in scan order:
+
+```json
+{"keys": ["ann", "bob"]}
+```
+
+Only the columns tested by `where` are read,
+and without `where` only the keys,
+so this is cheaper than returning rows.
+`keys` with `select` or `agg` is `400`.
+No matching rows gives `{"keys": []}`.
 
 ### Aggregates
 
@@ -299,6 +314,13 @@ The ten latest events of one day, with row keys that are timestamps:
 POST /api/query
 {"table": "events", "from": "2026-11-26T00:00:00Z", "to": "2026-11-27T00:00:00Z",
  "reverse": true, "limit": 10}
+```
+
+Keys of the users without an email address:
+
+```
+POST /api/query
+{"table": "users", "where": [{"column": "email", "cmp": "missing"}], "keys": true}
 ```
 
 Average order total:

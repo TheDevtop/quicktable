@@ -42,6 +42,7 @@ const usage = `commands:
   dropcol <t> <c>                         delete column c from every row
   drop    <t>                             delete table
   query   <t> [clauses]                   matching rows
+  keys    <t> [clauses]                   rowKeys of matching rows
   count   <t> [clauses]                   number of matching rows
   sum|avg|min|max <t> <c> [clauses]       aggregate c over matching rows
   begin                                   start a batch
@@ -212,7 +213,7 @@ func (r *repl) exec(line string) error {
 		return r.mget(args)
 	case "set", "incr", "del", "dropcol", "drop", "if":
 		return r.write(cmd, args)
-	case "query", "count", "sum", "avg", "min", "max":
+	case "query", "keys", "count", "sum", "avg", "min", "max":
 		return r.query(cmd, args)
 	case "begin":
 		if r.batch != nil {
@@ -441,7 +442,7 @@ func (r *repl) confirm(title string) bool {
 
 // query parses clauses after the table (and column, for aggregates).
 func (r *repl) query(cmd string, args []token) error {
-	agg := cmd != "query" && cmd != "count"
+	agg := cmd != "query" && cmd != "keys" && cmd != "count"
 	need := 1
 	if agg {
 		need = 2
@@ -457,6 +458,9 @@ func (r *repl) query(cmd string, args []token) error {
 		kw := rest[0].s
 		rest = rest[1:]
 		if kw == "select" {
+			if cmd == "keys" {
+				return errors.New("keys cannot select columns")
+			}
 			if len(rest) == 0 {
 				return errArgs
 			}
@@ -531,6 +535,8 @@ func (r *repl) query(cmd string, args []token) error {
 		}
 		fmt.Fprintln(r.out, dimStyle.Render(fmt.Sprintf("%d rows", len(res))))
 		return nil
+	case "keys":
+		return r.list(q.Keys())
 	case "count":
 		var n int
 		n, err = q.Count()

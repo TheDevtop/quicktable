@@ -59,6 +59,7 @@ type (
 		Select  []string `json:"select,omitempty" jsonschema:"Columns to return; all if omitted"`
 		Limit   int      `json:"limit,omitempty" jsonschema:"Stop after this many matching rows; 0 is no limit"`
 		Reverse bool     `json:"reverse,omitempty" jsonschema:"Scan row keys in descending order, so limit keeps the last rows"`
+		Keys    bool     `json:"keys,omitempty" jsonschema:"Return only the row keys of matching rows; not with select or agg"`
 		Agg     string   `json:"agg,omitempty" jsonschema:"Fold the matching rows instead: count, or sum, avg, min, max of column"`
 		Column  string   `json:"column,omitempty" jsonschema:"Column for sum, avg, min and max"`
 	}
@@ -165,6 +166,19 @@ func query(s *mustang.Store, req queryReq) (any, error) {
 	if req.Reverse {
 		q.Reverse()
 	}
+	if req.Keys {
+		switch {
+		case req.Agg != "":
+			return nil, fmt.Errorf("%w: keys cannot be combined with agg", errRequest)
+		case len(req.Select) > 0:
+			return nil, fmt.Errorf("%w: keys cannot be combined with select", errRequest)
+		}
+		keys, err := q.Keys()
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"keys": orEmpty(keys)}, nil
+	}
 
 	var v any
 	var err error
@@ -269,7 +283,7 @@ var endpoints = []endpoint{
 		"which of row and column are given picks the scope.", true, get),
 	op("values", "Read many cells from one consistent snapshot; missing cells are null.", true, values),
 	op("query", "Scan a table's rows in row key order, filtered by key range and predicates, "+
-		"or fold them with count, sum, avg, min or max.", true, query),
+		"and return them or only their keys, or fold them with count, sum, avg, min or max.", true, query),
 	op("batch", "Apply operations atomically and in order: set a cell, delete a cell, row, column or table, "+
 		"check a cell with if, or incr a number. A failing if aborts the whole batch.", false, batch),
 	op("incr", "Atomically add delta to a numeric cell, a missing cell counting as 0, and return the new value.", false, incr),

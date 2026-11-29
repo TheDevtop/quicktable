@@ -110,7 +110,7 @@ write tools carry `destructiveHint: true`.
 | `qt_scan` | reads | List tables, row keys or columns |
 | `qt_get` | reads | Read a table, row, column or value |
 | `qt_values` | reads | Read many cells at once |
-| `qt_query` | reads | Filter rows, or count, sum, average, min or max them |
+| `qt_query` | reads | Filter rows or their keys, or count, sum, average, min or max them |
 | `qt_batch` | writes | Set, delete, check and increment atomically |
 | `qt_incr` | writes | Add to a number and return the result |
 
@@ -127,7 +127,8 @@ Result: `{"names": [...]}`.
 Tables and row keys come sorted; columns do not.
 A table that does not exist gives an empty list, not an error.
 Listing row keys or columns of a large table returns all of them;
-use `qt_query` with `prefix`, `from`, `to` or `limit` to page through rows.
+use `qt_query` with `prefix`, `from`, `to` or `limit` to page through rows,
+and `keys` to get only their keys.
 
 ### qt_get
 
@@ -164,7 +165,7 @@ A missing cell is `null`, not an error.
 ### qt_query
 
 Scan a table's rows in row key order, filtered by row key range and predicates,
-and return them, or fold them into one value.
+and return them or only their keys, or fold them into one value.
 
 | Argument | Type | Required | Meaning |
 |----------|------|----------|---------|
@@ -176,6 +177,7 @@ and return them, or fold them into one value.
 | `select` | array of strings | no | Columns to return; all if omitted |
 | `limit` | integer | no | Stop after this many matching rows; `0` is no limit |
 | `reverse` | boolean | no | Scan in descending row key order, so `limit` keeps the last rows |
+| `keys` | boolean | no | Return only the keys of matching rows; not with `select` or `agg` |
 | `agg` | string | no | `count`, `sum`, `avg`, `min` or `max` |
 | `column` | string | with `sum`, `avg`, `min`, `max` | Column to fold |
 
@@ -196,6 +198,11 @@ Without `agg`, the result is `{"rows": [{"key": "<row key>", "row": {...}}, ...]
 in scan order.
 With `select`, each row holds only those columns,
 and rows with none of them are left out.
+
+With `keys`, the result is `{"keys": ["<row key>", ...]}` in scan order.
+Only the columns tested by `where` are read, so this is cheaper than rows
+when only the keys are needed.
+`keys` cannot be combined with `select` or `agg`.
 
 With `agg`, the result is `{"value": <value>}`:
 
