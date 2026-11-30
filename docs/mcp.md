@@ -110,7 +110,7 @@ write tools carry `destructiveHint: true`.
 | `qt_scan` | reads | List tables, row keys or columns |
 | `qt_get` | reads | Read a table, row, column or value |
 | `qt_values` | reads | Read many cells at once |
-| `qt_query` | reads | Filter rows or their keys, or count, sum, average, min or max them |
+| `qt_query` | reads | Filter rows or their keys, or count, sum, average, min, max or mode them |
 | `qt_batch` | writes | Set, delete, check and increment atomically |
 | `qt_incr` | writes | Add to a number and return the result |
 
@@ -178,8 +178,8 @@ and return them or only their keys, or fold them into one value.
 | `limit` | integer | no | Stop after this many matching rows; `0` is no limit |
 | `reverse` | boolean | no | Scan in descending row key order, so `limit` keeps the last rows |
 | `keys` | boolean | no | Return only the keys of matching rows; not with `select` or `agg` |
-| `agg` | string | no | `count`, `sum`, `avg`, `min` or `max` |
-| `column` | string | with `sum`, `avg`, `min`, `max` | Column to fold |
+| `agg` | string | no | `count`, `sum`, `avg`, `min`, `max` or `mode` |
+| `column` | string | with `sum`, `avg`, `min`, `max`, `mode` | Column to fold |
 
 `prefix`, `from` and `to` need not be valid names,
 but must not contain the NUL character; one that does is an error.
@@ -215,8 +215,10 @@ With `agg`, the result is `{"value": <value>}`:
 | `sum` | Sum of `column` over rows that have it | `0` |
 | `avg` | Mean of `column` over rows that have it | `mustang: not found` |
 | `min`, `max` | Smallest or largest value of `column` | `mustang: not found` |
+| `mode` | Most frequent value of `column` | `mustang: not found` |
 
 `sum` and `avg` need numbers. `min` and `max` work on any one type, not mixed types.
+`mode` counts values of different types apart; a tie goes to the smallest value.
 `limit` and `reverse` apply before folding.
 
 ### qt_batch

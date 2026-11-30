@@ -44,7 +44,7 @@ const usage = `commands:
   query   <t> [clauses]                   matching rows
   keys    <t> [clauses]                   rowKeys of matching rows
   count   <t> [clauses]                   number of matching rows
-  sum|avg|min|max <t> <c> [clauses]       aggregate c over matching rows
+  sum|avg|min|max|mode <t> <c> [clauses]  aggregate c over matching rows
   begin                                   start a batch
   if      <t> <r> <c> <op> [v]            add a condition to the batch
   commit | abort                          end the batch
@@ -213,7 +213,7 @@ func (r *repl) exec(line string) error {
 		return r.mget(args)
 	case "set", "incr", "del", "dropcol", "drop", "if":
 		return r.write(cmd, args)
-	case "query", "keys", "count", "sum", "avg", "min", "max":
+	case "query", "keys", "count", "sum", "avg", "min", "max", "mode":
 		return r.query(cmd, args)
 	case "begin":
 		if r.batch != nil {
@@ -549,6 +549,8 @@ func (r *repl) query(cmd string, args []token) error {
 		v, err = q.Min(col)
 	case "max":
 		v, err = q.Max(col)
+	case "mode":
+		v, err = q.Mode(col)
 	}
 	if err != nil {
 		return err

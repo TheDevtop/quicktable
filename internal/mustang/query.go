@@ -298,6 +298,40 @@ func (q *Query) extreme(col string, sign int) (Value, error) {
 	return decode(best)
 }
 
+// Mode returns the most frequent value of col over matching rows.
+// Values of different types are counted apart, and a tie goes to the
+// value whose encoding sorts first, so the result is deterministic.
+// Memory grows with the number of distinct values.
+func (q *Query) Mode(col string) (Value, error) {
+	// Counts live in a slice so a repeated value costs only a map
+	// lookup, which the compiler does without copying b to a string.
+	idx := map[string]int{}
+	var freq []int
+	err := q.fold(col, func(_, b []byte) error {
+		if i, ok := idx[string(b)]; ok {
+			freq[i]++
+			return nil
+		}
+		idx[string(b)] = len(freq)
+		freq = append(freq, 1)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var best string
+	n := 0
+	for v, i := range idx {
+		if c := freq[i]; c > n || (c == n && v < best) {
+			best, n = v, c
+		}
+	}
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	return decode([]byte(best))
+}
+
 // fold calls fn with the key and encoded value of col for every
 // matching row that has it. Both are only valid during the call.
 func (q *Query) fold(col string, fn func(k, b []byte) error) error {

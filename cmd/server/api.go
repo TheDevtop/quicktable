@@ -60,8 +60,8 @@ type (
 		Limit   int      `json:"limit,omitempty" jsonschema:"Stop after this many matching rows; 0 is no limit"`
 		Reverse bool     `json:"reverse,omitempty" jsonschema:"Scan row keys in descending order, so limit keeps the last rows"`
 		Keys    bool     `json:"keys,omitempty" jsonschema:"Return only the row keys of matching rows; not with select or agg"`
-		Agg     string   `json:"agg,omitempty" jsonschema:"Fold the matching rows instead: count, or sum, avg, min, max of column"`
-		Column  string   `json:"column,omitempty" jsonschema:"Column for sum, avg, min and max"`
+		Agg     string   `json:"agg,omitempty" jsonschema:"Fold the matching rows instead: count, or sum, avg, min, max, mode of column"`
+		Column  string   `json:"column,omitempty" jsonschema:"Column for sum, avg, min, max and mode"`
 	}
 	batchOp struct {
 		Op     string  `json:"op" jsonschema:"set, delete, if or incr"`
@@ -203,6 +203,8 @@ func query(s *mustang.Store, req queryReq) (any, error) {
 		v, err = q.Min(req.Column)
 	case "max":
 		v, err = q.Max(req.Column)
+	case "mode":
+		v, err = q.Mode(req.Column)
 	default:
 		return nil, fmt.Errorf("%w: unknown agg %q", errRequest, req.Agg)
 	}
@@ -283,7 +285,7 @@ var endpoints = []endpoint{
 		"which of row and column are given picks the scope.", true, get),
 	op("values", "Read many cells from one consistent snapshot; missing cells are null.", true, values),
 	op("query", "Scan a table's rows in row key order, filtered by key range and predicates, "+
-		"and return them or only their keys, or fold them with count, sum, avg, min or max.", true, query),
+		"and return them or only their keys, or fold them with count, sum, avg, min, max or mode.", true, query),
 	op("batch", "Apply operations atomically and in order: set a cell, delete a cell, row, column or table, "+
 		"check a cell with if, or incr a number. A failing if aborts the whole batch.", false, batch),
 	op("incr", "Atomically add delta to a numeric cell, a missing cell counting as 0, and return the new value.", false, incr),

@@ -194,6 +194,13 @@ Print the smallest or largest value of
 .I column
 over the matching rows.
 Its values must all be of one type.
+.TP
+.BI mode " table column \fR[\fPclause ...\fR]\fP"
+Print the most frequent value of
+.I column
+over the matching rows.
+Values of different types are counted apart;
+a tie goes to the smallest value.
 .PP
 Without clauses every row matches.
 The clauses are:

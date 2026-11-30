@@ -221,8 +221,8 @@ Read only.
 | `limit` | integer | no | Stop after this many matching rows; `0` or omitted is no limit |
 | `reverse` | boolean | no | Scan in descending row key order, so `limit` keeps the last rows |
 | `keys` | boolean | no | Return only the keys of matching rows; not with `select` or `agg` |
-| `agg` | string | no | `count`, `sum`, `avg`, `min` or `max`; omit to return rows |
-| `column` | string | for `sum`, `avg`, `min`, `max` | Column to fold |
+| `agg` | string | no | `count`, `sum`, `avg`, `min`, `max` or `mode`; omit to return rows |
+| `column` | string | for `sum`, `avg`, `min`, `max`, `mode` | Column to fold |
 
 `prefix`, `from` and `to` need not be valid names,
 but must not contain the NUL character (`400`).
@@ -292,9 +292,11 @@ With `agg`, the response is one value:
 | `avg` | `sum` divided by the number of rows that have `column` | `404` |
 | `min` | Smallest value of `column` | `404` |
 | `max` | Largest value of `column` | `404` |
+| `mode` | Most frequent value of `column` | `404` |
 
 `sum` and `avg` need numbers; any other type in `column` is `400`.
 `min` and `max` work on any one type; mixed types are `400`.
+`mode` counts values of different types apart; a tie goes to the smallest value.
 `limit` and `reverse` apply before folding, so
 `{"agg": "sum", "limit": 10, "reverse": true}` sums the last ten rows.
 `select` is ignored by aggregates.
