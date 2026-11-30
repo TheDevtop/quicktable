@@ -394,6 +394,15 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 		}
 		dir = -1
 	}
+	// last is the needed column met last in a row, as columns come in
+	// key order; past it the rest of the row is irrelevant, even when
+	// needed columns were absent.
+	var last []byte
+	for c := range need {
+		if last == nil || bytes.Compare([]byte(c), last)*dir > 0 {
+			last = []byte(c)
+		}
+	}
 	n := 0
 
 	err := q.s.db.View(func(txn *badger.Txn) error {
@@ -496,6 +505,10 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 				cur = append(cur[:0], r...)
 				cells, dead, got = cells[:0], false, 0
 				clear(hit)
+			}
+			if last != nil && bytes.Compare(c, last)*dir > 0 {
+				next(r)
+				continue
 			}
 
 			if need == nil || need[string(c)] {
