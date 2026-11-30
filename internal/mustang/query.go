@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/dgraph-io/badger/v4"
 )
@@ -344,7 +345,7 @@ func (q *Query) fold(col string, fn func(k, b []byte) error) error {
 }
 
 // seekAfter is how many keys a scan steps over before it seeks
-// past the rest of a row instead.
+// past the rest of a row, or to the next wanted column, instead.
 const seekAfter = 8
 
 // errStop ends a scan early without failing it.
@@ -372,12 +373,20 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 	if q.err != nil {
 		return q.err
 	}
-	// need is every column to read; nil reads them all.
-	var need map[string]bool
+	// want is every column to read, in the order a row yields them;
+	// nil reads them all.
+	var want [][]byte
 	if out != nil {
-		need = maps.Clone(out)
+		need := maps.Clone(out)
 		for _, cd := range q.conds {
 			need[cd.col] = true
+		}
+		want = [][]byte{}
+		for _, c := range slices.Sorted(maps.Keys(need)) {
+			want = append(want, []byte(c))
+		}
+		if q.rev {
+			slices.Reverse(want)
 		}
 	}
 	tab := key(q.table)
@@ -394,15 +403,6 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 		}
 		dir = -1
 	}
-	// last is the needed column met last in a row, as columns come in
-	// key order; past it the rest of the row is irrelevant, even when
-	// needed columns were absent.
-	var last []byte
-	for c := range need {
-		if last == nil || bytes.Compare([]byte(c), last)*dir > 0 {
-			last = []byte(c)
-		}
-	}
 	n := 0
 
 	err := q.s.db.View(func(txn *badger.Txn) error {
@@ -418,7 +418,7 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 			cells []cell                       // out cells of cur; buffers are reused
 			hit   = make([]bool, len(q.conds)) // conditions whose cell was seen
 			dead  bool                         // row has failed a condition
-			got   int                          // needed columns seen in row
+			j     int                          // want[j] is the next column to read in row
 			skip  []byte                       // reused seek key
 		)
 		// flush hands a finished row to fn when it passes. Present
@@ -469,15 +469,10 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 			p.col = append(p.col[:0], c...)
 			p.val = append(p.val[:0], b...)
 		}
-		// next moves past the rest of the current row. A Seek costs far
-		// more than a step, so narrow rows are stepped over and only
-		// wide rows are sought past; a row's keys lie between tab+r and
-		// tab+r+(sep+1).
-		next := func(r []byte) {
-			skip = append(append(skip[:0], tab...), r...)
-			if !q.rev {
-				skip = append(skip, sep+1)
-			}
+		// seek moves to the first key at or past skip in scan order. A
+		// Seek costs far more than a step, so short gaps are stepped
+		// over and only long ones are sought past.
+		seek := func() {
 			for range seekAfter {
 				it.Next()
 				if !it.Valid() || bytes.Compare(it.Item().Key(), skip)*dir >= 0 {
@@ -485,6 +480,20 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 				}
 			}
 			it.Seek(skip)
+		}
+		// next moves past the rest of row r, whose keys lie between
+		// tab+r and tab+r+(sep+1).
+		next := func(r []byte) {
+			skip = append(append(skip[:0], tab...), r...)
+			if !q.rev {
+				skip = append(skip, sep+1)
+			}
+			seek()
+		}
+		// nextCol moves to column c of row r, or where it would be.
+		nextCol := func(r, c []byte) {
+			skip = append(append(append(append(skip[:0], tab...), r...), sep), c...)
+			seek()
 		}
 
 		for it.Seek(start); it.Valid(); {
@@ -503,34 +512,41 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 					return err
 				}
 				cur = append(cur[:0], r...)
-				cells, dead, got = cells[:0], false, 0
+				cells, dead, j = cells[:0], false, 0
 				clear(hit)
 			}
-			if last != nil && bytes.Compare(c, last)*dir > 0 {
-				next(r)
-				continue
-			}
-
-			if need == nil || need[string(c)] {
-				err := it.Item().Value(func(b []byte) error {
-					read(c, b)
-					return nil
-				})
-				if err != nil {
-					return err
+			if want != nil {
+				// Columns come in key order, so wanted columns before
+				// c are absent; past the last one the row is done.
+				for j < len(want) && bytes.Compare(c, want[j])*dir > 0 {
+					j++
 				}
-				if dead {
+				if j == len(want) {
 					next(r)
 					continue
 				}
-				got++
+				if !bytes.Equal(c, want[j]) {
+					nextCol(r, want[j])
+					continue
+				}
+				j++
 			}
-			// Once every needed column is in, the rest of the row is irrelevant.
-			if need != nil && got == len(need) {
+
+			err := it.Item().Value(func(b []byte) error {
+				read(c, b)
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			switch {
+			case dead || (want != nil && j == len(want)):
 				next(r)
-				continue
+			case want != nil:
+				nextCol(r, want[j])
+			default:
+				it.Next()
 			}
-			it.Next()
 		}
 		return flush()
 	})
