@@ -23,6 +23,7 @@ var cmps = map[string]mustang.Op{
 	"exists": mustang.Exists, "missing": mustang.Missing,
 }
 
+// cmp looks up the Mustang op for a comparison name.
 func cmp(name string) (mustang.Op, error) {
 	o, ok := cmps[name]
 	if !ok {
@@ -89,6 +90,7 @@ type result struct {
 	Row mustang.Row `json:"row"`
 }
 
+// orEmpty turns a nil slice into an empty one, so it encodes as [] instead of null.
 func orEmpty[T any](s []T) []T {
 	if s == nil {
 		return []T{}
@@ -96,6 +98,7 @@ func orEmpty[T any](s []T) []T {
 	return s
 }
 
+// scan lists the tables, or the row keys or column names of req.Table.
 func scan(s *mustang.Store, req scanReq) (any, error) {
 	var names []string
 	var err error
@@ -115,6 +118,7 @@ func scan(s *mustang.Store, req scanReq) (any, error) {
 	return map[string]any{"names": orEmpty(names)}, nil
 }
 
+// get reads a table, row, column or value, picked by which of row and column are set.
 func get(s *mustang.Store, req addr) (any, error) {
 	var k string
 	var v any
@@ -139,6 +143,7 @@ func get(s *mustang.Store, req addr) (any, error) {
 	return map[string]any{k: v}, nil
 }
 
+// values reads req.Cells from one snapshot; missing cells are null.
 func values(s *mustang.Store, req valuesReq) (any, error) {
 	cells := make([]mustang.Cell, 0, len(req.Cells))
 	for _, c := range req.Cells {
@@ -151,6 +156,8 @@ func values(s *mustang.Store, req valuesReq) (any, error) {
 	return map[string]any{"values": vs}, nil
 }
 
+// query runs req as a row query, a key listing or an aggregate. Invalid
+// names and bounds are kept by the Query and returned when it runs.
 func query(s *mustang.Store, req queryReq) (any, error) {
 	q := s.Query(req.Table).Prefix(req.Prefix).From(req.From).To(req.To).Limit(req.Limit)
 	for _, p := range req.Where {
@@ -166,6 +173,7 @@ func query(s *mustang.Store, req queryReq) (any, error) {
 	if req.Reverse {
 		q.Reverse()
 	}
+	// Keys only; select and agg would be ignored, so they are refused.
 	if req.Keys {
 		switch {
 		case req.Agg != "":
@@ -182,6 +190,7 @@ func query(s *mustang.Store, req queryReq) (any, error) {
 
 	var v any
 	var err error
+	// Rows, or one folded value.
 	switch req.Agg {
 	case "":
 		res, err := q.Run()
@@ -214,8 +223,12 @@ func query(s *mustang.Store, req queryReq) (any, error) {
 	return map[string]any{"value": v}, nil
 }
 
+// batch builds one batch from req.Ops and commits it. delete picks its
+// scope like get: by which of row and column are set.
 func batch(s *mustang.Store, req batchReq) (any, error) {
 	b := s.Batch()
+	// Invalid names are kept by the batch and returned by Commit;
+	// only unknown ops and comparisons are caught here.
 	for i, o := range req.Ops {
 		switch o.Op {
 		case "set":
@@ -249,6 +262,7 @@ func batch(s *mustang.Store, req batchReq) (any, error) {
 	return map[string]any{"status": "ok"}, nil
 }
 
+// incr adds req.Delta to a cell and returns the new value.
 func incr(s *mustang.Store, req incrReq) (any, error) {
 	n, err := s.Incr(req.Table, req.Row, req.Column, req.Delta)
 	if err != nil {
@@ -279,6 +293,7 @@ func op[T any](name, desc string, ro bool, fn func(*mustang.Store, T) (any, erro
 	}}
 }
 
+// endpoints lists every operation; the REST and MCP routes are both built from it.
 var endpoints = []endpoint{
 	op("scan", "List table names, the row keys of a table, or the column names of a table.", true, scan),
 	op("get", "Read a whole table, a row, a column (row key to value) or one value; "+

@@ -64,6 +64,7 @@ var (
 	dimStyle = lipgloss.NewStyle().Faint(true)
 )
 
+// ops maps op names to Mustang ops; the server uses the same names.
 var ops = map[string]mustang.Op{
 	"=": mustang.Eq, "!=": mustang.Ne,
 	"<": mustang.Lt, "<=": mustang.Le,
@@ -91,10 +92,13 @@ type repl struct {
 	out   io.Writer
 }
 
+// main exits with the status run returns.
 func main() {
 	os.Exit(run())
 }
 
+// run parses flags, opens the store and runs the shell. It returns the
+// exit status: 0 on success, 1 on error, 2 on bad usage.
 func run() int {
 	dir := flag.String("d", "./data", "Storage directory")
 	mem := flag.Bool("m", false, "Run database completely in-memory")
@@ -104,6 +108,7 @@ func run() int {
 		return 2
 	}
 
+	// Open the store; Badger's logging would clutter the shell.
 	opt := badger.DefaultOptions(*dir).WithLogger(nil)
 	if *mem {
 		opt = badger.DefaultOptions("").WithInMemory(true).WithLogger(nil)
@@ -115,6 +120,7 @@ func run() int {
 	}
 	defer s.Close()
 
+	// Use the line editor on a terminal, plain lines otherwise.
 	r := &repl{s: s, tty: isatty.IsTerminal(os.Stdin.Fd()), out: os.Stdout}
 	if r.tty {
 		fmt.Fprintln(r.out, dimStyle.Render("mustang repl; type help, or quit"))
@@ -128,6 +134,7 @@ func (r *repl) interactive() int {
 	var hist []string
 	for {
 		line, err := readLine(r.prompt(), hist)
+		// ctrl-D acts as quit, so an open batch is still asked about.
 		if errors.Is(err, io.EOF) {
 			line = "quit"
 		} else if err != nil {
@@ -137,6 +144,7 @@ func (r *repl) interactive() int {
 		if len(strings.TrimSpace(line)) == 0 {
 			continue
 		}
+		// Keep history free of consecutive repeats.
 		if len(hist) == 0 || hist[len(hist)-1] != line {
 			hist = append(hist, line)
 		}
@@ -177,6 +185,7 @@ func (r *repl) script(in io.Reader) int {
 	return 0
 }
 
+// prompt shows the op count while a batch is open.
 func (r *repl) prompt() string {
 	if r.batch != nil {
 		return fmt.Sprintf("batch %d: ", r.nops)
@@ -184,6 +193,7 @@ func (r *repl) prompt() string {
 	return ": "
 }
 
+// exec runs one command line.
 func (r *repl) exec(line string) error {
 	toks, err := tokenize(line)
 	if err != nil {
@@ -215,6 +225,7 @@ func (r *repl) exec(line string) error {
 		return r.write(cmd, args)
 	case "query", "keys", "count", "sum", "avg", "min", "max", "mode":
 		return r.query(cmd, args)
+	// Batch control: writes go to r.batch until commit or abort.
 	case "begin":
 		if r.batch != nil {
 			return errors.New("batch already open")
@@ -288,6 +299,8 @@ func (r *repl) withTable(args []token, fn func(t string) error) error {
 	return fn(t)
 }
 
+// get prints a table, a row or a value. Without a table on a terminal,
+// one is picked from a list.
 func (r *repl) get(args []token) error {
 	switch len(args) {
 	case 0, 1:
@@ -319,6 +332,7 @@ func (r *repl) get(args []token) error {
 	return errArgs
 }
 
+// column prints rowKey and value for every row of t that has column c.
 func (r *repl) column(args []token) error {
 	if len(args) != 2 {
 		return errArgs
@@ -358,6 +372,7 @@ func (r *repl) mget(args []token) error {
 
 // write adds a write to the open batch, or commits it on its own.
 func (r *repl) write(cmd string, args []token) error {
+	// Use the open batch, or a one-off batch that finish commits.
 	b := r.batch
 	if b == nil {
 		if cmd == "if" {
@@ -381,6 +396,7 @@ func (r *repl) write(cmd string, args []token) error {
 				return fmt.Errorf("bad delta %q", args[3].s)
 			}
 		}
+		// Outside a batch, Store.Incr retries on conflict and returns the new value.
 		if r.batch == nil {
 			v, err := r.s.Incr(args[0].s, args[1].s, args[2].s, d)
 			if err != nil {
@@ -396,6 +412,8 @@ func (r *repl) write(cmd string, args []token) error {
 		b.Delete(args[0].s, args[1].s, args[2].s)
 	case cmd == "dropcol" && n == 2:
 		b.DeleteColumn(args[0].s, args[1].s)
+	// drop confirms first, so it finishes inside withTable:
+	// declining adds nothing to the batch.
 	case cmd == "drop" && n <= 1:
 		return r.withTable(args, func(t string) error {
 			if !r.confirm(fmt.Sprintf("Delete table %s and all its rows?", t)) {
@@ -431,6 +449,7 @@ func (r *repl) finish(b *mustang.Batch) error {
 	return nil
 }
 
+// confirm asks a yes/no question on a terminal; scripts always go ahead.
 func (r *repl) confirm(title string) bool {
 	if !r.tty {
 		return true
@@ -442,6 +461,7 @@ func (r *repl) confirm(title string) bool {
 
 // query parses clauses after the table (and column, for aggregates).
 func (r *repl) query(cmd string, args []token) error {
+	// Aggregates other than count take a column after the table.
 	agg := cmd != "query" && cmd != "keys" && cmd != "count"
 	need := 1
 	if agg {
@@ -454,6 +474,8 @@ func (r *repl) query(cmd string, args []token) error {
 	col := args[need-1].s
 	rest := args[need:]
 
+	// Parse clauses. select and where take a varying number of words;
+	// reverse takes none and the others one.
 	for len(rest) > 0 {
 		kw := rest[0].s
 		rest = rest[1:]
@@ -520,6 +542,7 @@ func (r *repl) query(cmd string, args []token) error {
 		}
 	}
 
+	// Run the query and print the rows or the folded value.
 	var (
 		v   mustang.Value
 		err error
@@ -559,6 +582,7 @@ func (r *repl) query(cmd string, args []token) error {
 	return nil
 }
 
+// isClause reports whether s starts a clause, which ends a select list.
 func isClause(s string) bool {
 	switch s {
 	case "prefix", "from", "to", "limit", "reverse", "select", "where":
@@ -567,6 +591,8 @@ func isClause(s string) bool {
 	return false
 }
 
+// list prints names one per line. It takes err too, so a scan call
+// can be passed straight in.
 func (r *repl) list(names []string, err error) error {
 	if err != nil {
 		return err
@@ -577,6 +603,7 @@ func (r *repl) list(names []string, err error) error {
 	return nil
 }
 
+// row prints a rowKey and its columns, in name order, on one line.
 func (r *repl) row(k string, row mustang.Row) {
 	var b strings.Builder
 	b.WriteString(keyStyle.Render(k))
@@ -586,6 +613,7 @@ func (r *repl) row(k string, row mustang.Row) {
 	fmt.Fprintln(r.out, b.String())
 }
 
+// ok reports a finished write on a terminal; scripts stay quiet.
 func (r *repl) ok(err error) error {
 	if err != nil {
 		return err
@@ -596,6 +624,7 @@ func (r *repl) ok(err error) error {
 	return nil
 }
 
+// sortedKeys returns the keys of m in order, for stable output.
 func sortedKeys[V any](m map[string]V) []string {
 	ks := make([]string, 0, len(m))
 	for k := range m {
@@ -650,6 +679,8 @@ func tokenize(line string) ([]token, error) {
 	for i := 0; i < len(line); i++ {
 		c := line[i]
 		switch {
+		// A quoted run: find the closing quote, stepping over escapes, and
+		// let strconv.Unquote decode it. It may join unquoted parts, as in a"b c".
 		case c == '"':
 			j := i + 1
 			for ; j < len(line) && line[j] != '"'; j++ {
@@ -667,6 +698,7 @@ func tokenize(line string) ([]token, error) {
 			cur.WriteString(s)
 			in, q = true, true
 			i = j
+		// Blanks end the current word.
 		case c == ' ' || c == '\t':
 			if in {
 				toks = append(toks, token{cur.String(), q})
@@ -694,6 +726,8 @@ type editor struct {
 	eof  bool
 }
 
+// readLine reads one line with the editor, using prompt and history.
+// ctrl-D on an empty line returns io.EOF.
 func readLine(prompt string, hist []string) (string, error) {
 	in := textinput.New()
 	in.Prompt = prompt
@@ -709,10 +743,13 @@ func readLine(prompt string, hist []string) (string, error) {
 	return e.in.Value(), nil
 }
 
+// Init starts the cursor blinking.
 func (e editor) Init() tea.Cmd {
 	return textinput.Blink
 }
 
+// Update handles enter, ctrl-C, ctrl-D and the history keys itself
+// and passes everything else to the text input.
 func (e editor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	k, ok := msg.(tea.KeyMsg)
 	if !ok {
@@ -724,15 +761,18 @@ func (e editor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyEnter:
 		e.done = true
 		return e, tea.Quit
+	// ctrl-C drops the line instead of leaving the shell.
 	case tea.KeyCtrlC:
 		e.in.SetValue("")
 		e.done = true
 		return e, tea.Quit
+	// ctrl-D ends input only on an empty line; otherwise the input handles it.
 	case tea.KeyCtrlD:
 		if len(e.in.Value()) == 0 {
 			e.done, e.eof = true, true
 			return e, tea.Quit
 		}
+	// Up and down walk the history; the fresh line waits in cur meanwhile.
 	case tea.KeyUp:
 		if e.pos > 0 {
 			if e.pos == len(e.hist) {

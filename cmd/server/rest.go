@@ -19,6 +19,7 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(data)
 }
 
+// writeError writes err as {"error": "..."} with the status that fits it.
 func writeError(w http.ResponseWriter, err error) {
 	writeJSON(w, status(err), map[string]string{"error": err.Error()})
 }

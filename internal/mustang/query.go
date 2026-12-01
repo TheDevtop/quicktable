@@ -15,6 +15,8 @@ import (
 	"github.com/dgraph-io/badger/v4"
 )
 
+// Op is a comparison for Query.Where and Batch.If. Values of another
+// type than the operand never match, so Ne does not match them either.
 type Op int
 
 const (
@@ -38,6 +40,8 @@ type cond struct {
 	val []byte
 }
 
+// newCond checks and encodes a condition. Exists and Missing take no
+// operand; Prefix and Contains need a string.
 func newCond(col string, op Op, val Value) (cond, error) {
 	if err := checkName(col); err != nil {
 		return cond{}, err
@@ -99,6 +103,10 @@ type Result struct {
 	Row Row
 }
 
+// Query describes a scan over the rows of one table, in rowKey order.
+// It is built by chaining methods and run by Run, Count, Keys or an
+// aggregate. The first invalid argument is kept and returned when the
+// query runs. A Query may be run more than once.
 type Query struct {
 	s        *Store
 	table    string
@@ -111,10 +119,12 @@ type Query struct {
 	err      error
 }
 
+// Query starts a query on table t; with no further calls it matches every row.
 func (s *Store) Query(t string) *Query {
 	return &Query{s: s, table: t, err: checkName(t)}
 }
 
+// fail keeps err unless an earlier error is already kept.
 func (q *Query) fail(err error) *Query {
 	if q.err == nil {
 		q.err = err
@@ -149,6 +159,8 @@ func (q *Query) To(k string) *Query {
 	return q
 }
 
+// Where adds a condition on col; a row must meet every condition.
+// A row without col matches only Missing.
 func (q *Query) Where(col string, op Op, val Value) *Query {
 	c, err := newCond(col, op, val)
 	if err != nil {
@@ -186,6 +198,7 @@ func (q *Query) Reverse() *Query {
 	return q
 }
 
+// Run returns the matching rows with their selected columns.
 func (q *Query) Run() ([]Result, error) {
 	var out []Result
 	err := q.scan(q.cols, func(k []byte, cells []cell) error {
@@ -246,6 +259,7 @@ func (q *Query) Avg(col string) (float64, error) {
 	return sum / float64(n), nil
 }
 
+// sum returns the total of col over matching rows and how many had it.
 func (q *Query) sum(col string) (float64, int, error) {
 	var sum float64
 	n := 0
@@ -320,6 +334,7 @@ func (q *Query) Mode(col string) (Value, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Take the highest count; on a tie, the smallest encoding.
 	var best string
 	n := 0
 	for v, i := range idx {
@@ -367,8 +382,7 @@ func after(p []byte) []byte {
 // and the cells of its columns in out; a nil out keeps every column.
 // A row with none of the out columns is skipped and not counted, but
 // an empty out keeps every row with no cells. Only condition and out
-// columns are read. Arguments to fn are only
-// valid during the call.
+// columns are read. Arguments to fn are only valid during the call.
 func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error) error {
 	if q.err != nil {
 		return q.err
@@ -389,6 +403,7 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 			slices.Reverse(want)
 		}
 	}
+	// Work out where the scan starts; the loop below stops at the other end.
 	tab := key(q.table)
 	pre, from, to := []byte(q.prefix), []byte(q.from), []byte(q.to)
 	// A reverse seek lands on the last key <= start, so it starts at
@@ -406,6 +421,7 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 	n := 0
 
 	err := q.s.db.View(func(txn *badger.Txn) error {
+		// Keys only; values are fetched just for the cells that are read.
 		opt := badger.DefaultIteratorOptions
 		opt.PrefetchValues = false
 		opt.Prefix = tab
@@ -413,6 +429,7 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 		it := txn.NewIterator(opt)
 		defer it.Close()
 
+		// Per-row state, reset whenever the rowKey changes.
 		var (
 			cur   []byte                       // rowKey being read
 			cells []cell                       // out cells of cur; buffers are reused
@@ -496,6 +513,8 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 			seek()
 		}
 
+		// Main loop: one cell key per pass. Each pass ends by moving the
+		// iterator, by a step or a seek.
 		for it.Seek(start); it.Valid(); {
 			// Keys under tab are row, sep, col.
 			k := it.Item().Key()[len(tab):]
@@ -504,9 +523,11 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 				return fmt.Errorf("%w: key %q", ErrCorrupt, k)
 			}
 			r, c := k[:i], k[i+1:]
+			// Stop once past the end of the range; the start seek honoured the beginning.
 			if !bytes.HasPrefix(r, pre) || (len(to) > 0 && bytes.Compare(r, to) >= 0) || (q.rev && bytes.Compare(r, from) < 0) {
 				break
 			}
+			// A new row: settle the previous one and reset the row state.
 			if !bytes.Equal(r, cur) {
 				if err := flush(); err != nil {
 					return err
@@ -532,6 +553,9 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 				j++
 			}
 
+			// Read this cell, then move on: past the row once it has failed or
+			// yielded every wanted column, else to the next wanted column, or to
+			// the next key when reading all columns.
 			err := it.Item().Value(func(b []byte) error {
 				read(c, b)
 				return nil
@@ -548,6 +572,7 @@ func (q *Query) scan(out map[string]bool, fn func(k []byte, cells []cell) error)
 				it.Next()
 			}
 		}
+		// The last row has no successor to flush it.
 		return flush()
 	})
 	if errors.Is(err, errStop) {

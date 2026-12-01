@@ -12,6 +12,7 @@ import (
 	"github.com/TheDevtop/quicktable/internal/mustang"
 )
 
+// mcpVersion is the server version reported to MCP clients.
 const mcpVersion = "2.0.0"
 
 // RegisterMCPRoutes serves every endpoint as tool qt_<name> over Streamable HTTP at /mcp.
@@ -20,6 +21,7 @@ const mcpVersion = "2.0.0"
 func RegisterMCPRoutes(mux *http.ServeMux, s *mustang.Store) {
 	srv := server.NewMCPServer("quicktable-mcp", mcpVersion)
 	for _, e := range endpoints {
+		// Each endpoint becomes a tool; the hints tell clients which ones write.
 		tool := mcp.NewTool("qt_"+e.name,
 			mcp.WithDescription(e.desc),
 			e.schema,
@@ -27,6 +29,9 @@ func RegisterMCPRoutes(mux *http.ServeMux, s *mustang.Store) {
 			mcp.WithDestructiveHintAnnotation(!e.ro),
 			mcp.WithOpenWorldHintAnnotation(false),
 		)
+		// Re-encode the arguments so tools share the REST decoder and its
+		// strict field check. Errors go back as tool results, not protocol
+		// errors, so the client sees them.
 		srv.AddTool(tool, func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args, err := json.Marshal(req.GetArguments())
 			if err != nil {

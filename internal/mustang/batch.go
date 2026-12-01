@@ -23,6 +23,7 @@ import (
 	"github.com/dgraph-io/badger/v4"
 )
 
+// ErrCondition is returned by Commit when a condition added with If does not hold.
 var ErrCondition = errors.New("mustang: condition failed")
 
 // incrTries bounds Store.Incr retries on conflict; each retry waits a
@@ -46,6 +47,10 @@ type op struct {
 	delta float64
 }
 
+// Batch collects writes and conditions and applies them atomically on
+// Commit. Its methods chain; the first invalid argument is kept, later
+// calls are ignored, and Commit returns that error. A Batch is not safe
+// for concurrent use.
 type Batch struct {
 	s   *Store
 	ops []op
@@ -57,6 +62,7 @@ type Cell struct {
 	Table, Row, Col string
 }
 
+// Batch starts an empty batch on s.
 func (s *Store) Batch() *Batch {
 	return &Batch{s: s}
 }
@@ -73,6 +79,7 @@ func (b *Batch) add(err error, o op) *Batch {
 	return b
 }
 
+// Set writes v to cell t/r/c, replacing any old value.
 func (b *Batch) Set(t, r, c string, v Value) *Batch {
 	val, err := encode(v)
 	if err == nil {
@@ -81,18 +88,22 @@ func (b *Batch) Set(t, r, c string, v Value) *Batch {
 	return b.add(err, op{kind: opSet, key: key(t, r, c), val: val})
 }
 
+// Delete removes cell t/r/c; an absent cell is not an error.
 func (b *Batch) Delete(t, r, c string) *Batch {
 	return b.add(checkNames(t, r, c), op{kind: opDel, key: key(t, r, c)})
 }
 
+// DeleteRow removes every cell of row r in table t.
 func (b *Batch) DeleteRow(t, r string) *Batch {
 	return b.add(checkNames(t, r), op{kind: opDrop, key: key(t, r)})
 }
 
+// DeleteColumn removes column c from every row of table t.
 func (b *Batch) DeleteColumn(t, c string) *Batch {
 	return b.add(checkNames(t, c), op{kind: opDrop, key: key(t), col: c})
 }
 
+// DeleteTable removes every cell of table t, and so the table.
 func (b *Batch) DeleteTable(t string) *Batch {
 	return b.add(checkName(t), op{kind: opDrop, key: key(t)})
 }
@@ -111,6 +122,9 @@ func (b *Batch) Incr(t, r, c string, delta float64) *Batch {
 	return b.add(checkNames(t, r, c), op{kind: opIncr, key: key(t, r, c), delta: delta})
 }
 
+// Commit applies the ops in order in one transaction. It returns the
+// first error recorded while building the batch, or the error of the
+// first failing op, such as ErrCondition; on error nothing is written.
 func (b *Batch) Commit() error {
 	if b.err != nil {
 		return b.err
@@ -125,6 +139,7 @@ func (b *Batch) Commit() error {
 	})
 }
 
+// apply performs one op inside txn. Drops share the range delete at the end.
 func apply(txn *badger.Txn, o op) error {
 	switch o.kind {
 	case opSet:
@@ -144,6 +159,7 @@ func apply(txn *badger.Txn, o op) error {
 		_, err := incr(txn, o.key, o.delta)
 		return err
 	}
+	// opDrop: delete every key under o.key, or only those in column o.col.
 	// Collect first: deleting while iterating would invalidate the iterator.
 	var keys [][]byte
 	err := iter(txn, o.key, false, func(it *badger.Iterator) error {
@@ -176,6 +192,8 @@ func get(txn *badger.Txn, k []byte) ([]byte, error) {
 	return item.ValueCopy(nil)
 }
 
+// incr adds delta to the number in cell k within txn and returns the
+// sum; a missing cell counts as 0, any other type is ErrType.
 func incr(txn *badger.Txn, k []byte, delta float64) (float64, error) {
 	b, err := get(txn, k)
 	if err != nil {
@@ -212,6 +230,7 @@ func (s *Store) Incr(t, r, c string, delta float64) (float64, error) {
 	var n float64
 	var err error
 	for i := range incrTries {
+		// Wait 0 to 2^i µs, capped near 1ms, before each retry.
 		if i > 0 {
 			time.Sleep(time.Duration(rand.IntN(1<<min(i, 10))) * time.Microsecond)
 		}
@@ -230,11 +249,13 @@ func (s *Store) Incr(t, r, c string, delta float64) (float64, error) {
 // GetValues reads many cells from one consistent snapshot. The result
 // lines up with cells; missing cells are nil.
 func (s *Store) GetValues(cells []Cell) ([]Value, error) {
+	// Check every name first, so a bad one fails before any read.
 	for _, c := range cells {
 		if err := checkNames(c.Table, c.Row, c.Col); err != nil {
 			return nil, err
 		}
 	}
+	// Read all cells in one View, so they come from the same snapshot.
 	out := make([]Value, len(cells))
 	err := s.db.View(func(txn *badger.Txn) error {
 		for i, c := range cells {

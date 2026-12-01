@@ -21,15 +21,18 @@ import (
 // badgerLogger routes Badger's printf-style logging to the default slog logger.
 type badgerLogger struct{}
 
+// The methods below implement badger.Logger, one per log level.
 func (badgerLogger) Errorf(format string, args ...any)   { slog.Error(msg(format, args)) }
 func (badgerLogger) Warningf(format string, args ...any) { slog.Warn(msg(format, args)) }
 func (badgerLogger) Infof(format string, args ...any)    { slog.Info(msg(format, args)) }
 func (badgerLogger) Debugf(format string, args ...any)   { slog.Debug(msg(format, args)) }
 
+// msg formats a Badger log line without the trailing newline Badger adds.
 func msg(format string, args []any) string {
 	return strings.TrimRight(fmt.Sprintf(format, args...), "\n")
 }
 
+// main exits 1 when run fails; run has already logged why.
 func main() {
 	if err := run(); err != nil {
 		os.Exit(1)
@@ -53,6 +56,7 @@ func run() error {
 	}
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 
+	// Refuse to serve without authentication.
 	if *token == "" {
 		slog.Error("bearer token not set, use -t")
 		return errors.New("no bearer token")
@@ -112,6 +116,7 @@ func run() error {
 		slog.Error("server error", "err", serveErr)
 	}
 
+	// 6. Let in-flight requests finish, for up to 10 seconds
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 

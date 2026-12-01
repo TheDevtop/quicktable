@@ -22,6 +22,7 @@ import (
 // Value holds a string, bool or float64.
 type Value any
 
+// Row maps column names to values; Table maps rowKeys to rows.
 type (
 	Row   map[string]Value // column -> value
 	Table map[string]Row   // rowKey -> row
@@ -36,6 +37,7 @@ const (
 	tagNumber
 )
 
+// Errors returned by the engine; test for them with errors.Is.
 var (
 	ErrNotFound = errors.New("mustang: not found")
 	ErrName     = errors.New("mustang: invalid name")
@@ -64,6 +66,7 @@ func checkBound(s string) error {
 	return nil
 }
 
+// checkNames runs checkName on each name and returns the first error.
 func checkNames(names ...string) error {
 	for _, n := range names {
 		if err := checkName(n); err != nil {
@@ -150,6 +153,8 @@ func encode(v Value) ([]byte, error) {
 	return nil, fmt.Errorf("%w: %T", ErrType, v)
 }
 
+// decode reverses encode. It rejects unknown tags and payloads of the
+// wrong length, which only a damaged or foreign database holds.
 func decode(b []byte) (Value, error) {
 	if len(b) == 0 {
 		return nil, ErrCorrupt
@@ -183,6 +188,7 @@ type cell struct {
 	col, val []byte
 }
 
+// decodeRow decodes the cells kept by a scan into a Row.
 func decodeRow(cells []cell) (Row, error) {
 	row := make(Row, len(cells))
 	for _, c := range cells {
@@ -195,10 +201,13 @@ func decodeRow(cells []cell) (Row, error) {
 	return row, nil
 }
 
+// Store is a Mustang database on top of Badger. It is safe for
+// concurrent use; writes go through Batch or Incr.
 type Store struct {
 	db *badger.DB
 }
 
+// Open opens, or creates, the Badger database described by opt.
 func Open(opt badger.Options) (*Store, error) {
 	db, err := badger.Open(opt)
 	if err != nil {
@@ -207,6 +216,7 @@ func Open(opt badger.Options) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
+// Close closes the database; s must not be used afterwards.
 func (s *Store) Close() error {
 	return s.db.Close()
 }
@@ -249,12 +259,13 @@ func (s *Store) names(prefix []byte, lvl int) ([]string, error) {
 	return out, err
 }
 
-// Scan table
+// ScanTables lists the table names in key order.
 func (s *Store) ScanTables() ([]string, error) {
 	return s.names(nil, lvlTable)
 }
 
-// Get table
+// GetTable reads every row of table t. A table exists only while it
+// has cells, so an empty one is ErrNotFound.
 func (s *Store) GetTable(t string) (Table, error) {
 	tab := Table{}
 	err := s.Query(t).scan(nil, func(k []byte, cells []cell) error {
@@ -274,7 +285,7 @@ func (s *Store) GetTable(t string) (Table, error) {
 	return tab, nil
 }
 
-// Scan rowKey
+// ScanRows lists the rowKeys of table t in key order.
 func (s *Store) ScanRows(t string) ([]string, error) {
 	if err := checkName(t); err != nil {
 		return nil, err
@@ -282,7 +293,8 @@ func (s *Store) ScanRows(t string) ([]string, error) {
 	return s.names(key(t), lvlRow)
 }
 
-// Get rowKey
+// GetRow reads every cell of row r in table t, or returns ErrNotFound
+// when it has none.
 func (s *Store) GetRow(t, r string) (Row, error) {
 	if err := checkNames(t, r); err != nil {
 		return nil, err
@@ -309,7 +321,8 @@ func (s *Store) GetRow(t, r string) (Row, error) {
 	return row, nil
 }
 
-// Scan column; walks every key of the table, as there is no column index.
+// ScanColumns lists the column names of table t in order of first
+// appearance. It walks every key of the table, as there is no column index.
 func (s *Store) ScanColumns(t string) ([]string, error) {
 	if err := checkName(t); err != nil {
 		return nil, err
@@ -329,7 +342,8 @@ func (s *Store) ScanColumns(t string) ([]string, error) {
 	return out, err
 }
 
-// Get column; returns rowKey -> value for rows that have the column.
+// GetColumn returns rowKey -> value for the rows of table t that have
+// column c, or ErrNotFound when none does.
 func (s *Store) GetColumn(t, c string) (map[string]Value, error) {
 	out := map[string]Value{}
 	err := s.Query(t).fold(c, func(k, b []byte) error {
@@ -349,7 +363,7 @@ func (s *Store) GetColumn(t, c string) (map[string]Value, error) {
 	return out, nil
 }
 
-// Get value
+// GetValue reads cell t/r/c, or returns ErrNotFound when it is absent.
 func (s *Store) GetValue(t, r, c string) (Value, error) {
 	vs, err := s.GetValues([]Cell{{t, r, c}})
 	if err != nil {
